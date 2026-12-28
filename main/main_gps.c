@@ -2,7 +2,8 @@
  * @file main_gps.c
  * @brief The GPS glue of the composition root (main_glue.h): the dongle's
  *        and the car's fixes as the gps_* AutoPID values, and the sources
- *        GET /api/gps serves in the order of usb_acm_cli's gps_sources.
+ *        GET /api/gps serves in the order of usb_acm_cli's gps_sources;
+ *        since 2026-12-28 a USB receiver's UTC to the clock (rtc_manager).
  *        Out of main_glue.c (2026-12-06) for the 700-line limit.
  */
 #include <stdbool.h>
@@ -11,6 +12,7 @@
 #include "autopid.h"
 #include "car_gps.h"
 #include "espnetlink_link.h"
+#include "rtc_manager.h"
 #include "usb_acm_cli.h"
 
 #include "main_glue.h"
@@ -68,6 +70,15 @@ static void car_to_acm(const car_gps_fix_t *c, usb_acm_gps_t *g)
 
 static void usb_gps_to_autopid(const usb_acm_gps_t *g)
 {
+    /* a receiver's fix carries its UTC (the RMC's time and date): the
+       clock's GNSS source, whatever gps_sources says about the position.
+       rtc_manager guards it (a run of fixes, 2 s, the hold, the holdoff)
+       and steps the clock as source `gps` (2026-12-28) */
+    if (g != NULL && g->valid && g->utc_ms > 0)
+    {
+        (void)rtc_manager_offer_gps_time(g->utc_ms);
+    }
+
     gps_to_autopid(g, USB_ACM_GPS_SRC_USB);
 }
 

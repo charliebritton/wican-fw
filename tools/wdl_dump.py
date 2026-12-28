@@ -32,7 +32,7 @@ import argparse
 import struct
 import sys
 
-CLOCK_SOURCES = {0: "none", 1: "rtc", 2: "sntp", 3: "manual"}
+CLOCK_SOURCES = {0: "none", 1: "rtc", 2: "sntp", 3: "manual", 4: "gps"}
 
 
 def decode(path, strict=False):

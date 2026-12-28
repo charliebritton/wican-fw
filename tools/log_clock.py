@@ -36,7 +36,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-CLOCK_SOURCES = {"none": 0, "rtc": 1, "sntp": 2, "manual": 3}
+CLOCK_SOURCES = {"none": 0, "rtc": 1, "sntp": 2, "manual": 3, "gps": 4}
 
 
 def read_journal(path):
