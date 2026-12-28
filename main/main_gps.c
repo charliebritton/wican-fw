@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "autopid.h"
+#include "ble_manager.h"
 #include "car_gps.h"
 #include "espnetlink_link.h"
 #include "rtc_manager.h"
@@ -131,6 +132,54 @@ static void car_gps_to_autopid(const car_gps_fix_t *c)
     }
 }
 
+/* Under this speed the receiver's course is noise (a van standing still
+   reports the last course or a random one): no heading then. */
+#define BLE_HEADING_MIN_KMPH 2.0
+
+/** The fix GET /api/gps serves, as Bluetooth's Location and Navigation
+ *  service sends it (ble_manager `lns`, 2026-12-28). The car's own fix
+ *  says which values it has; the receiver's and the dongle's always carry
+ *  speed and course, and an altitude when they counted satellites (GGA).
+ *  esp_timer task, once a second while a central is subscribed: the
+ *  getters only copy their caches. */
+static bool gps_for_ble(ble_manager_location_t *out)
+{
+    usb_acm_gps_t g;
+    usb_acm_gps_src_t src;
+
+    if (usb_acm_cli_gps_get_src(&g, &src) != ESP_OK || !g.valid)
+    {
+        return false;
+    }
+
+    memset(out, 0, sizeof(*out));
+    out->valid = true;
+    out->latitude = g.latitude;
+    out->longitude = g.longitude;
+
+    car_gps_fix_t c;
+
+    if (src == USB_ACM_GPS_SRC_CAR && car_gps_get(&c) == ESP_OK)
+    {
+        out->has_altitude = c.has_altitude;
+        out->altitude_m = c.altitude_m;
+        out->has_speed = c.has_speed;
+        out->speed_kmph = c.speed_kmph;
+        out->has_heading = c.has_heading && c.has_speed &&
+                           c.speed_kmph >= BLE_HEADING_MIN_KMPH;
+        out->heading_deg = c.heading_deg;
+        return true;
+    }
+
+    out->has_altitude = g.satellites > 0;
+    out->altitude_m = g.altitude_m;
+    out->has_speed = true;
+    out->speed_kmph = g.speed_kmph;
+    out->has_heading = g.speed_kmph >= BLE_HEADING_MIN_KMPH;
+    out->heading_deg = g.heading_deg;
+    return true;
+}
+
 void main_glue_wire_gps(void)
 {
     usb_acm_cli_set_gps_sink(usb_gps_to_autopid);
@@ -145,4 +194,7 @@ void main_glue_wire_gps(void)
        vehicle profile's or the user's own rows, 2026-12-02); they reach
        it through the value sink (main_glue_wire_autopid_logger) */
     car_gps_set_sink(car_gps_to_autopid);
+    /* the same fix over Bluetooth, for a tracker in the vehicle (the
+       Location and Navigation service, when `ble_manager.lns` is on) */
+    ble_manager_set_location_source(gps_for_ble);
 }
